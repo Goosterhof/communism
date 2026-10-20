@@ -72,6 +72,46 @@ describe('Runtime', function (): void {
             ->and(array_filter($runtime->manifests(), static fn(Manifest $manifest): bool => $manifest instanceof ManifestRuntimeDefinition))->not->toBeEmpty();
     });
 
+    #[Mixin('Tests\\Communism\\Runtime\\LazyManifestRuntimeTarget')]
+    final class LazyManifestRuntimeMixin
+    {
+        private function __construct() {}
+
+        public function lazyMarker(): string
+        {
+            return 'loaded-and-transformed';
+        }
+    }
+
+    final class LazyManifestRuntimeDefinition extends Manifest
+    {
+        /** @return list<class-string> */
+        public function getTransforms(): array
+        {
+            return [LazyManifestRuntimeMixin::class];
+        }
+    }
+
+    it('defers transforms until the target is autoloaded', function (): void {
+        $target = 'Tests\\Communism\\Runtime\\LazyManifestRuntimeTarget';
+        $loader = static function(string $class) use ($target): void {
+            if ($class === $target) {
+                eval('namespace Tests\\Communism\\Runtime; class LazyManifestRuntimeTarget {}');
+            }
+        };
+        spl_autoload_register($loader);
+
+        try {
+            Runtime::installOrGet()->add(LazyManifestRuntimeDefinition::class, lazy: true);
+
+            expect(class_exists($target, false))->toBeFalse();
+            expect(class_exists($target))->toBeTrue()
+                ->and((new $target())->lazyMarker())->toBe('loaded-and-transformed');
+        } finally {
+            spl_autoload_unregister($loader);
+        }
+    });
+
     it('does not apply a single manifest class more than once', function (): void {
         $runtime = Runtime::installOrGet();
         $runtime->add(ManifestRuntimeDefinition::class);
